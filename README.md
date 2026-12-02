@@ -23,6 +23,10 @@ A model asked to falsify a claim can invent problems as confidently as it invent
 
 The model does not grade its own paths: any grade it returns is ignored and recomputed, and nothing it returns can change a finding. By default the tool asks for the three strongest paths. Verification-chain mode (`--verify`) asks for `--paths` of them (default 4) and traces each one to the evidence items and rules it targets, by name, so you can follow the chain back to your own input.
 
+### Known limits
+
+- `anchored` checks that every cited id exists in the input, not that it fits the attack. A path can cite a rule that fired but is beside its point and still be `anchored`. In a 2026-12-03 test, one path attacked dwell time and cited S07 (no falsification condition), and another attacked recruitment bias and cited S02 (causal language); both were graded `anchored`. A word-overlap check was tried and not adopted: on 16 paths it flagged 6, of which 2 were right. Read the cited rule next to the attack before relying on it.
+
 ## AI paradigm
 
 LLM (reasoning / test-time deliberation).
