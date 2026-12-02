@@ -44,7 +44,7 @@ python -m pip install --upgrade pip setuptools wheel
 pip install -e ".[dev,ui]" --no-build-isolation
 ```
 
-The reasoning layer uses `litellm`, a core dependency, so any provider works. If the model is unavailable, or a call fails, the tool shows a "model unavailable" note and falls back to the deterministic stress profile.
+The reasoning layer uses `litellm`, a core dependency, so any provider works. If a model call fails or its reply is unusable, the tool keeps the deterministic stress profile and shows a note with the error type and the provider's message, in the output and on stderr.
 
 ### Choosing a model
 
@@ -52,25 +52,28 @@ The model is picked in this order: the `--model` flag (or the Streamlit model pi
 
 ```bash
 export ANTHROPIC_API_KEY=...   # cst run claim.json --model anthropic/claude-opus-5-5
-export OPENAI_API_KEY=...      # cst run claim.json --model openai/gpt-5.5
-export GEMINI_API_KEY=...      # cst run claim.json --model gemini/gemini-3.5-flash
+export OPENAI_API_KEY=...      # cst run claim.json --model openai/gpt-6.2-astra
+export GEMINI_API_KEY=...      # cst run claim.json --model gemini/gemini-4-carbon
 ollama pull llama3.1           # cst run claim.json --model ollama/llama3.1   (local, no key)
 ```
+
+Reasoning effort is set the same way: the `--effort` flag (or the Streamlit picker), then the `CPR_LLM_EFFORT` environment variable, then `high`. The levels are `low`, `medium`, `high`, `xhigh` and `max`; `litellm` translates the level into each provider's own setting. The effort is sent only to models that reason, so a local model such as `ollama/llama3.1` gets none. A provider that does not accept a level returns an error, and the tool shows it. The export records the effort sent and the tokens used, reasoning tokens included.
 
 ## CLI
 
 ```bash
-cst run examples/onboarding_claim.json                      # falsification paths, checked by the stress profile
-cst run examples/onboarding_claim.json --no-llm             # stress profile only, no model
-cst run examples/onboarding_claim.json --verify --paths 5   # verification-chain mode
-cst run examples/pricing_claim.json --model openai/gpt-5.5  # any litellm model id
-cst run examples/claims_batch.json --as-of 2026-10-31       # reference date for undated claims
-cst probes examples/pricing_claim.json                      # probes only, as a fieldwork checklist
-cst export examples/onboarding_claim.json -o out.json       # versioned JSON (cpr.cst.export/1)
-cst paradigm                                                # paradigm + rationale
+cst run examples/onboarding_claim.json                            # falsification paths, checked by the stress profile
+cst run examples/onboarding_claim.json --no-llm                   # stress profile only, no model
+cst run examples/onboarding_claim.json --verify --paths 5         # verification-chain mode
+cst run examples/pricing_claim.json --model openai/gpt-6.2-astra  # any litellm model id
+cst run examples/onboarding_claim.json --effort medium            # reasoning effort (default high)
+cst run examples/claims_batch.json --as-of 2026-10-31             # reference date for undated claims
+cst probes examples/pricing_claim.json                            # probes only, as a fieldwork checklist
+cst export examples/onboarding_claim.json -o out.json             # versioned JSON (cpr.cst.export/1)
+cst paradigm                                                      # paradigm + rationale
 ```
 
-`run` and `export` call a model and accept `--model`, `--no-llm`, `--verify` and `--paths`. `probes` and `paradigm` never call a model.
+`run` and `export` call a model and accept `--model`, `--effort`, `--no-llm`, `--verify` and `--paths`. `probes` and `paradigm` never call a model.
 
 ## Streamlit
 
