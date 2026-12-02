@@ -78,7 +78,7 @@ with st.sidebar:
     effort = st.selectbox("Reasoning effort", EFFORTS,
                           index=EFFORTS.index(env_effort if env_effort in EFFORTS else DEFAULT_EFFORT),
                           disabled=not use_ai,
-                          help="Sent only to models that reason. Precedence: picker, then CPR_LLM_EFFORT, then high.")
+                          help="Sent only to models that reason. Precedence: picker, then CPR_LLM_EFFORT, then medium.")
     with st.expander("Stress rules (the verifier)"):
         for rid, name in RULES.items():
             st.markdown(f"`{rid}` {name}")

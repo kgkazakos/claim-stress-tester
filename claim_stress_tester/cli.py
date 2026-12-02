@@ -53,7 +53,7 @@ def ai_options(f):
                      help="Falsification paths to ask the model for in --verify mode.")(f)
     f = click.option("--verify", is_flag=True, help="Verification-chain mode: more paths, each traced to the evidence and rules it targets.")(f)
     f = click.option("--effort", type=click.Choice(EFFORTS), default=None,
-                     help="Reasoning effort. Precedence: --effort, CPR_LLM_EFFORT, high. "
+                     help="Reasoning effort. Precedence: --effort, CPR_LLM_EFFORT, medium. "
                           "Sent only to models that reason.")(f)
     f = click.option("--model", default=None, help="litellm model id. Precedence: --model, CPR_LLM_MODEL, anthropic/claude-opus-5-5.")(f)
     f = click.option("--no-llm", is_flag=True, help="Deterministic core only; never calls a model.")(f)

@@ -29,7 +29,7 @@ DEFAULT_MODEL = "anthropic/claude-opus-5-5"  # reasoning is the product: default
 MODEL_ENV = "CPR_LLM_MODEL"
 DEFAULT_PATHS = 3  # without --verify
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
-DEFAULT_EFFORT = "high"
+DEFAULT_EFFORT = "medium"
 EFFORT_ENV = "CPR_LLM_EFFORT"
 _SECRET = re.compile(r"(sk-[A-Za-z0-9_-]{8,}|AIza[0-9A-Za-z_-]{20,})")
 
@@ -40,7 +40,7 @@ def resolve_model(model: Optional[str] = None) -> str:
 
 
 def resolve_effort(effort: Optional[str] = None) -> str:
-    """Reasoning effort. Precedence: --effort, then CPR_LLM_EFFORT, then high."""
+    """Reasoning effort. Precedence: --effort, then CPR_LLM_EFFORT, then medium."""
     value = effort or os.environ.get(EFFORT_ENV) or DEFAULT_EFFORT
     if value not in EFFORTS:
         raise ValueError(f"Reasoning effort must be one of {', '.join(EFFORTS)}; got {value!r} "
@@ -71,7 +71,7 @@ class ModelReplyError(ValueError):
 
 def _clean(message: Any) -> str:
     text = " ".join(str(message).split())
-    return _SECRET.sub("[redacted]", text)[:300]
+    return _SECRET.sub("[redacted]", text)[:1000]
 
 
 def failure_note(model: str, exc: BaseException) -> str:

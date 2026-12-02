@@ -57,7 +57,7 @@ export GEMINI_API_KEY=...      # cst run claim.json --model gemini/gemini-4-carb
 ollama pull llama3.1           # cst run claim.json --model ollama/llama3.1   (local, no key)
 ```
 
-Reasoning effort is set the same way: the `--effort` flag (or the Streamlit picker), then the `CPR_LLM_EFFORT` environment variable, then `high`. The levels are `low`, `medium`, `high`, `xhigh` and `max`; `litellm` translates the level into each provider's own setting. The effort is sent only to models that reason, so a local model such as `ollama/llama3.1` gets none. A provider that does not accept a level returns an error, and the tool shows it. The export records the effort sent and the tokens used, reasoning tokens included.
+Reasoning effort is set the same way: the `--effort` flag (or the Streamlit picker), then the `CPR_LLM_EFFORT` environment variable, then `medium`. The levels are `low`, `medium`, `high`, `xhigh` and `max`; `litellm` translates the level into each provider's own setting. The effort is sent only to models that reason, so a local model such as `ollama/llama3.1` gets none. A provider that does not accept a level returns an error, and the tool shows it. The export records the effort sent and the tokens used, reasoning tokens included.
 
 ## CLI
 
@@ -66,7 +66,7 @@ cst run examples/onboarding_claim.json                            # falsificatio
 cst run examples/onboarding_claim.json --no-llm                   # stress profile only, no model
 cst run examples/onboarding_claim.json --verify --paths 5         # verification-chain mode
 cst run examples/pricing_claim.json --model openai/gpt-6.2-astra  # any litellm model id
-cst run examples/onboarding_claim.json --effort medium            # reasoning effort (default high)
+cst run examples/onboarding_claim.json --effort high            # more reasoning (default medium)
 cst run examples/claims_batch.json --as-of 2026-10-31             # reference date for undated claims
 cst probes examples/pricing_claim.json                            # probes only, as a fieldwork checklist
 cst export examples/onboarding_claim.json -o out.json             # versioned JSON (cpr.cst.export/1)

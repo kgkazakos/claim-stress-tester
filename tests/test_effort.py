@@ -52,8 +52,8 @@ USAGE = {"prompt_tokens": 120, "completion_tokens": 900,
 def test_effort_is_sent_to_a_reasoning_model(monkeypatch):
     calls = fake_litellm(monkeypatch, reasoning=True, usage=USAGE)
     report = llm.enrich(analyze(CLAIM), model="anthropic/claude-opus-5-5")
-    assert calls[0]["reasoning_effort"] == "high"
-    assert report.effort == "high"
+    assert calls[0]["reasoning_effort"] == "medium"
+    assert report.effort == "medium"
 
 
 def test_effort_is_omitted_for_a_model_that_does_not_reason(monkeypatch):
@@ -81,7 +81,7 @@ def test_no_sampling_parameters_are_ever_sent(monkeypatch):
 
 
 def test_effort_precedence_flag_then_env_then_default(monkeypatch):
-    assert llm.resolve_effort() == "high"
+    assert llm.resolve_effort() == "medium"
     monkeypatch.setenv("CPR_LLM_EFFORT", "low")
     assert llm.resolve_effort() == "low"
     assert llm.resolve_effort("medium") == "medium"
@@ -131,12 +131,12 @@ def test_refusal_is_shown(monkeypatch):
 
 
 def test_keys_are_redacted_and_note_is_one_short_line(monkeypatch):
-    msg = "bad key sk-ant-api03-abcdefghijkl and AIzaSyA1234567890abcdefghijklmn\n" + "x" * 500
+    msg = "bad key sk-ant-api03-abcdefghijkl and AIzaSyA1234567890abcdefghijklmn\n" + "x" * 1500
     fake_litellm(monkeypatch, exc=RuntimeError(msg))
     note = llm.enrich(analyze(CLAIM), model="x/y").model_note
     assert "sk-ant" not in note and "AIza" not in note and "[redacted]" in note
     assert "\n" not in note
-    assert len(note) <= len("model call failed (x/y): RuntimeError: ") + 300
+    assert len(note) <= len("model call failed (x/y): RuntimeError: ") + 1000
 
 
 def test_partial_failure_is_reported(monkeypatch):
