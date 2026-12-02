@@ -5,6 +5,8 @@ import pytest
 from click.testing import CliRunner
 
 from claim_stress_tester import llm
+
+USAGE = {"input_tokens": 100, "output_tokens": 50, "reasoning_tokens": 20}
 from claim_stress_tester.cli import main
 from claim_stress_tester.models import AI_PARADIGM, EXPORT_SCHEMA
 
@@ -47,7 +49,7 @@ def test_run_text_no_llm(claim_file):
 
 def test_run_json_is_versioned(claim_file):
     r = invoke("run", claim_file, "--no-llm", "--format", "json")
-    payload = json.loads(r.output)
+    payload = json.loads(r.stdout)
     assert payload["schema"] == EXPORT_SCHEMA
     assert payload["report"]["results"][0]["paths"] is None
     assert "_cpr_synthetic" not in payload
@@ -89,9 +91,9 @@ def test_verify_mode_end_to_end(claim_file, monkeypatch):
         {"attack": "Admins with nothing to import", "would_confirm": "Setup logs", "targets": ["e1", "S03"]},
         {"attack": "Seasonality", "would_confirm": "Month-on-month drop-off", "targets": []},
     ]})
-    monkeypatch.setattr(llm, "_call_model", lambda prompt, model: reply)
+    monkeypatch.setattr(llm, "_call_model", lambda prompt, model, effort=None: (reply, USAGE))
     r = invoke("run", claim_file, "--verify", "--model", "test/model", "--format", "json")
-    paths = json.loads(r.output)["report"]["results"][0]["paths"]
+    paths = json.loads(r.stdout)["report"]["results"][0]["paths"]
     assert [p["check"] for p in paths] == ["unanchored", "extends"]  # S03 did not fire
 
 
@@ -102,7 +104,7 @@ REPLY = json.dumps({"paths": [
 
 
 def test_model_output_leads_the_text(claim_file, monkeypatch):
-    monkeypatch.setattr(llm, "_call_model", lambda prompt, model: REPLY)
+    monkeypatch.setattr(llm, "_call_model", lambda prompt, model, effort=None: (REPLY, USAGE))
     r = invoke("run", claim_file, "--model", "test/model")
     assert r.exit_code == 0
     out = r.output
@@ -113,7 +115,7 @@ def test_model_output_leads_the_text(claim_file, monkeypatch):
 
 
 def test_verify_text_traces_each_target(claim_file, monkeypatch):
-    monkeypatch.setattr(llm, "_call_model", lambda prompt, model: REPLY)
+    monkeypatch.setattr(llm, "_call_model", lambda prompt, model, effort=None: (REPLY, USAGE))
     out = invoke("run", claim_file, "--verify", "--model", "test/model").output
     assert "chain: e1 (supports, interview): Interviews" in out
     assert "chain: S01 Universal quantifier in the claim" in out
@@ -121,25 +123,26 @@ def test_verify_text_traces_each_target(claim_file, monkeypatch):
 
 
 def test_model_unavailable_note_is_visible(claim_file, monkeypatch):
-    def boom(prompt, model):
+    def boom(prompt, model, effort=None):
         raise RuntimeError("no key")
 
     monkeypatch.setattr(llm, "_call_model", boom)
     r = invoke("run", claim_file, "--model", "test/model")
     assert r.exit_code == 0
-    assert "model unavailable (test/model)" in r.output.splitlines()[1]
-    assert "S01" in r.output
+    assert "model call failed (test/model): RuntimeError: no key" in r.stdout.splitlines()[1]
+    assert "Note: model call failed (test/model): RuntimeError: no key" in r.stderr
+    assert "S01" in r.stdout
 
 
 def test_export_passes_model_flag(claim_file, monkeypatch):
     seen = {}
 
-    def fake(prompt, model):
+    def fake(prompt, model, effort=None):
         seen["model"] = model
-        return REPLY
+        return REPLY, USAGE
 
     monkeypatch.setattr(llm, "_call_model", fake)
-    payload = json.loads(invoke("export", claim_file, "--model", "flag/model").output)
+    payload = json.loads(invoke("export", claim_file, "--model", "flag/model").stdout)
     assert seen["model"] == "flag/model"
     assert payload["report"]["model"] == "flag/model"
     assert payload["report"]["results"][0]["paths"][0]["check"] == "anchored"

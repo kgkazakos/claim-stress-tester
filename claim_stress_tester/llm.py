@@ -6,9 +6,10 @@ confirm it, and which evidence ids or fired rules it targets. The engine, not a 
 then checks every path against the input and the S01-S10 findings. Any grade the model
 returns is ignored.
 
-If a call fails or the reply is unusable, a claim's paths stay None. If no claim gets
-paths, the report equals the --no-llm report apart from a visible "model unavailable"
-note. This module never reads back into or mutates any value the engine computed.
+If a call fails or the reply is unusable, a claim's paths stay None and `model_note` says
+why: the error type and message, never swallowed. If no claim gets paths, the report
+equals the --no-llm report apart from that note. This module never reads back into or
+mutates any value the engine computed.
 """
 
 from __future__ import annotations
@@ -27,11 +28,73 @@ from .models import ClaimResult, FalsificationPath, Report
 DEFAULT_MODEL = "anthropic/claude-opus-5-5"  # reasoning is the product: default to the strongest reasoner
 MODEL_ENV = "CPR_LLM_MODEL"
 DEFAULT_PATHS = 3  # without --verify
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
+DEFAULT_EFFORT = "high"
+EFFORT_ENV = "CPR_LLM_EFFORT"
+_SECRET = re.compile(r"(sk-[A-Za-z0-9_-]{8,}|AIza[0-9A-Za-z_-]{20,})")
 
 
 def resolve_model(model: Optional[str] = None) -> str:
     """Any litellm-routable id. Precedence: --model, then CPR_LLM_MODEL, then the default."""
     return model or os.environ.get(MODEL_ENV) or DEFAULT_MODEL
+
+
+def resolve_effort(effort: Optional[str] = None) -> str:
+    """Reasoning effort. Precedence: --effort, then CPR_LLM_EFFORT, then high."""
+    value = effort or os.environ.get(EFFORT_ENV) or DEFAULT_EFFORT
+    if value not in EFFORTS:
+        raise ValueError(f"Reasoning effort must be one of {', '.join(EFFORTS)}; got {value!r} "
+                         f"(from {'--effort' if effort else EFFORT_ENV}).")
+    return value
+
+
+def _reasoning_kwargs(model: str, effort: str) -> dict[str, Any]:
+    """Send the effort only to models litellm knows can reason; litellm maps it per provider."""
+    try:
+        import litellm
+
+        supported = bool(litellm.supports_reasoning(model=model))
+    except Exception:
+        supported = False
+    return {"reasoning_effort": effort} if supported else {}
+
+
+class ModelRefused(RuntimeError):
+    """The provider returned no content (a refusal or an empty reply)."""
+
+
+class ModelReplyError(ValueError):
+    """The reply came back but holds nothing usable."""
+
+
+def _clean(message: Any) -> str:
+    text = " ".join(str(message).split())
+    return _SECRET.sub("[redacted]", text)[:300]
+
+
+def failure_note(model: str, exc: BaseException) -> str:
+    """A visible, specific note for a failed model call. Keys are redacted."""
+    if isinstance(exc, ModelRefused):
+        return f"model returned no content ({model}): {_clean(exc)}"
+    if isinstance(exc, (ModelReplyError, json.JSONDecodeError)):
+        return f"model reply unusable ({model}): {_clean(exc)}"
+    return f"model call failed ({model}): {type(exc).__name__}: {_clean(exc)}"
+
+
+def _usage(resp: Any) -> dict[str, int]:
+    u = resp.get("usage") if hasattr(resp, "get") else getattr(resp, "usage", None)
+    if u is None:
+        return {"input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0}
+
+    def get(obj: Any, key: str) -> Any:
+        return obj.get(key) if isinstance(obj, dict) else getattr(obj, key, None)
+
+    details = get(u, "completion_tokens_details")
+    return {
+        "input_tokens": get(u, "prompt_tokens") or 0,
+        "output_tokens": get(u, "completion_tokens") or 0,
+        "reasoning_tokens": (get(details, "reasoning_tokens") if details is not None else None) or 0,
+    }
 
 
 @contextlib.contextmanager
@@ -42,12 +105,21 @@ def _silenced():
         yield
 
 
-def _call_model(prompt: str, model: str) -> str:
+def _call_model(prompt: str, model: str, effort: Optional[str] = None) -> tuple[str, dict[str, int]]:
+    """One completion. Returns (content, usage). Raises ModelRefused on an empty reply.
+
+    No temperature, top_p or top_k: reasoning models reject them."""
     import litellm  # lazy: --no-llm paths never import it
 
+    kwargs = _reasoning_kwargs(model, effort) if effort else {}
     with _silenced():
-        resp = litellm.completion(model=model, messages=[{"role": "user", "content": prompt}])
-    return resp["choices"][0]["message"]["content"]
+        resp = litellm.completion(model=model, messages=[{"role": "user", "content": prompt}], **kwargs)
+    msg = resp["choices"][0]["message"]
+    content = msg.get("content") if hasattr(msg, "get") else getattr(msg, "content", None)
+    if not content:
+        refusal = msg.get("refusal") if hasattr(msg, "get") else getattr(msg, "refusal", None)
+        raise ModelRefused(str(refusal or "empty reply"))
+    return content, _usage(resp)
 
 
 def build_prompt(result: ClaimResult, n_paths: int) -> str:
@@ -88,6 +160,8 @@ def parse_paths(text: str, n_paths: int) -> Optional[list[FalsificationPath]]:
     if not m:
         return None
     data: Any = json.loads(m.group(0))
+    if not isinstance(data, dict):
+        return None
     out = []
     for item in (data.get("paths") or [])[:n_paths]:
         if not isinstance(item, dict):
@@ -107,29 +181,50 @@ def parse_paths(text: str, n_paths: int) -> Optional[list[FalsificationPath]]:
     return out or None
 
 
-def falsify(result: ClaimResult, model: str, n_paths: int) -> Optional[list[FalsificationPath]]:
-    try:
-        paths = parse_paths(_call_model(build_prompt(result, n_paths), model), n_paths)
-    except Exception:  # graceful degradation: the rule-based result stands
-        return None
+def falsify(result: ClaimResult, model: str, n_paths: int, effort: Optional[str] = None,
+            usage: Optional[dict[str, int]] = None) -> list[FalsificationPath]:
+    """Engine-checked paths for one claim. Raises on any failure; the caller reports it.
+
+    `usage`, if given, is updated in place with this call's token counts."""
+    text, used = _call_model(build_prompt(result, n_paths), model, effort)
+    if usage is not None:
+        usage["calls"] += 1
+        for k, v in used.items():
+            usage[k] += v
+    paths = parse_paths(text, n_paths)
+    if not paths:
+        raise ModelReplyError("no falsification paths in the reply")
     # The engine checks every path, in every mode. The model never grades itself.
-    return check_paths(result, paths) if paths else None
+    return check_paths(result, paths)
 
 
 def enrich(report: Report, model: Optional[str] = None, verify: bool = False,
-           n_paths: Optional[int] = None) -> Report:
+           n_paths: Optional[int] = None, effort: Optional[str] = None) -> Report:
     """Return a copy of the report with engine-checked falsification paths where the model answered.
 
-    Findings, probes and synthetic shares are copied untouched. If every call fails, the
-    returned report equals the --no-llm report apart from `model_note`.
+    Findings, probes and synthetic shares are copied untouched. A failed call is never
+    swallowed: `model_note` carries its error type and message. If every call fails, the
+    returned report equals the --no-llm report apart from `model_note`, `effort` and `usage`.
     """
     model = resolve_model(model)
+    effort = resolve_effort(effort)
+    sent = effort if _reasoning_kwargs(model, effort) else None
     n = n_paths if (verify and n_paths) else DEFAULT_PATHS
     out = copy.deepcopy(report)
+    usage = {"calls": 0, "input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0}
+    failures: list[str] = []
     for r in out.results:
-        r.paths = falsify(r, model, n)
+        try:
+            r.paths = falsify(r, model, n, sent, usage)
+        except Exception as exc:  # the rule-based result stands; the reason is shown
+            r.paths = None
+            failures.append(failure_note(model, exc))
+    out.effort, out.usage = sent, usage
     if any(r.paths for r in out.results):
         out.model, out.verify = model, verify
+        if failures:
+            out.model_note = (f"{len(failures)} of {len(out.results)} claim(s) got no paths; "
+                              f"first: {failures[0]}")
     else:
-        out.model_note = f"model unavailable ({model}); showing the --no-llm report"
+        out.model_note = failures[0] if failures else f"model call failed ({model}): no claims to send"
     return out

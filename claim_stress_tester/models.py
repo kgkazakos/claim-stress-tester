@@ -116,8 +116,13 @@ class Report:
     results: list[ClaimResult] = field(default_factory=list)
     model: Optional[str] = None  # set only when the AI layer produced paths
     verify: bool = False
-    # Visible note when the AI layer was asked for but produced nothing ("model unavailable").
+    # Visible note when a model call failed or its reply was unusable: the error type and
+    # message, never swallowed.
     model_note: Optional[str] = None
+    # Reasoning effort actually sent to the model (None when not sent: --no-llm, or a model
+    # that does not reason), and token totals across the model calls.
+    effort: Optional[str] = None
+    usage: Optional[dict[str, int]] = None
 
     @property
     def findings(self) -> list[Finding]:

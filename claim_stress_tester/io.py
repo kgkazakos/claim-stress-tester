@@ -61,12 +61,23 @@ def check_tally(r: ClaimResult) -> str:
     return ", ".join(f"{sum(1 for p in paths if p.check == c)} {c}" for c in CHECKS)
 
 
+def usage_line(report: Report) -> str:
+    """Effort sent and tokens used, or an empty string when no model was asked."""
+    if report.usage is None:
+        return ""
+    u = report.usage
+    effort = f"effort {report.effort}" if report.effort else "effort not sent (model does not reason)"
+    return (f"{effort} · {u.get('calls', 0)} call(s) · {u.get('reasoning_tokens', 0)} reasoning tokens, "
+            f"{u.get('output_tokens', 0)} output, {u.get('input_tokens', 0)} input")
+
+
 def headline(report: Report) -> str:
     """One-line status of the model layer, shown above the results in every surface."""
     if report.model:
         n = sum(len(r.paths or []) for r in report.results)
         mode = "verification-chain mode" if report.verify else "default mode"
-        return f"{n} falsification path(s) from {report.model} ({mode}), each checked by the engine"
+        line = f"{n} falsification path(s) from {report.model} ({mode}), each checked by the engine"
+        return f"{line} · {usage_line(report)}" if report.usage is not None else line
     if report.model_note:
         return report.model_note
     return "Model off (--no-llm): deterministic stress profile only"
@@ -114,6 +125,7 @@ def render_text(report: Report) -> str:
     out = [
         f"{report.tool} {report.version}",
         headline(report),
+        *([f"Note: {report.model_note}"] if report.model and report.model_note else []),
         f"{len(report.results)} claim(s) · {len(report.findings)} findings "
         f"(high {c['high']}, medium {c['medium']}, low {c['low']})",
     ]

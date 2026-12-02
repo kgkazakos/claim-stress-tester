@@ -12,6 +12,7 @@ import click
 from . import __version__
 from .engine import analyze
 from .io import load_input, render_probes, render_text, to_export
+from .llm import EFFORTS
 from .models import AI_PARADIGM, AI_PARADIGM_RATIONALE, TOOL_NAME
 
 
@@ -31,12 +32,18 @@ def _load(path: str, as_of: Optional[str]):
         raise click.ClickException(str(exc)) from exc
 
 
-def _run(path: str, no_llm: bool, model: Optional[str], verify: bool, paths: int, as_of: Optional[str]):
+def _run(path: str, no_llm: bool, model: Optional[str], verify: bool, paths: int, as_of: Optional[str],
+         effort: Optional[str] = None):
     report = _load(path, as_of)
     if not no_llm:
         from .llm import enrich
 
-        report = enrich(report, model=model, verify=verify, n_paths=paths)
+        try:
+            report = enrich(report, model=model, verify=verify, n_paths=paths, effort=effort)
+        except ValueError as exc:  # an invalid CPR_LLM_EFFORT
+            raise click.ClickException(str(exc)) from exc
+        if report.model_note:
+            click.echo(f"Note: {report.model_note}", err=True)
     return report
 
 
@@ -45,6 +52,9 @@ def ai_options(f):
     f = click.option("--paths", default=4, show_default=True, type=click.IntRange(1, 8),
                      help="Falsification paths to ask the model for in --verify mode.")(f)
     f = click.option("--verify", is_flag=True, help="Verification-chain mode: more paths, each traced to the evidence and rules it targets.")(f)
+    f = click.option("--effort", type=click.Choice(EFFORTS), default=None,
+                     help="Reasoning effort. Precedence: --effort, CPR_LLM_EFFORT, high. "
+                          "Sent only to models that reason.")(f)
     f = click.option("--model", default=None, help="litellm model id. Precedence: --model, CPR_LLM_MODEL, anthropic/claude-opus-5-5.")(f)
     f = click.option("--no-llm", is_flag=True, help="Deterministic core only; never calls a model.")(f)
     return f
@@ -60,9 +70,9 @@ def main() -> None:
 @click.argument("path", type=click.Path(exists=True, dir_okay=False))
 @ai_options
 @click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text")
-def run(path, no_llm, model, verify, paths, as_of, fmt) -> None:
+def run(path, no_llm, model, effort, verify, paths, as_of, fmt) -> None:
     """Falsification paths for each claim, checked against the stress profile."""
-    report = _run(path, no_llm, model, verify, paths, as_of)
+    report = _run(path, no_llm, model, verify, paths, as_of, effort)
     if fmt == "json":
         click.echo(json.dumps(to_export(report), indent=2))
     else:
@@ -81,9 +91,9 @@ def probes(path, as_of) -> None:
 @click.argument("path", type=click.Path(exists=True, dir_okay=False))
 @click.option("-o", "--output", type=click.Path(dir_okay=False), default=None)
 @ai_options
-def export(path, output, no_llm, model, verify, paths, as_of) -> None:
+def export(path, output, no_llm, model, effort, verify, paths, as_of) -> None:
     """Write the versioned JSON export."""
-    payload = json.dumps(to_export(_run(path, no_llm, model, verify, paths, as_of)), indent=2)
+    payload = json.dumps(to_export(_run(path, no_llm, model, verify, paths, as_of, effort)), indent=2)
     if output:
         with open(output, "w", encoding="utf-8") as fh:
             fh.write(payload + "\n")

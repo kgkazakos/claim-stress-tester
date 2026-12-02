@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -17,7 +18,7 @@ if str(_ROOT) not in sys.path:
 from claim_stress_tester import __version__  # noqa: E402
 from claim_stress_tester.engine import RULES, analyze  # noqa: E402
 from claim_stress_tester.io import check_tally, describe_target, headline  # noqa: E402
-from claim_stress_tester.llm import DEFAULT_MODEL, resolve_model  # noqa: E402  (litellm loads lazily)
+from claim_stress_tester.llm import DEFAULT_EFFORT, DEFAULT_MODEL, EFFORT_ENV, EFFORTS, resolve_model  # noqa: E402  (litellm loads lazily)
 from claim_stress_tester.models import AI_PARADIGM, AI_PARADIGM_RATIONALE, SYNTHETIC_THRESHOLD, TOOL_NAME  # noqa: E402
 
 ACCENT = "#4f3d8f"  # keep in sync with .streamlit/config.toml
@@ -29,8 +30,8 @@ MODEL_PRESETS = {
     "Anthropic · Claude Opus 5.5 (default)": DEFAULT_MODEL,
     "Anthropic · Claude Sonnet 5.5": "anthropic/claude-sonnet-5-5",
     "Anthropic · Claude Opus 4.8": "anthropic/claude-opus-4-8",
-    "OpenAI · GPT-5.5": "openai/gpt-5.5",
-    "Google · Gemini 3.5 Flash": "gemini/gemini-3.5-flash",
+    "OpenAI · GPT-6.2 Astra": "openai/gpt-6.2-astra",
+    "Google · Gemini 4 Carbon": "gemini/gemini-4-carbon",
     "Local · Ollama llama3.1": "ollama/llama3.1",
     "Other (type a litellm id)": None,
 }
@@ -73,6 +74,11 @@ with st.sidebar:
                            placeholder="provider/model", disabled=not use_ai or MODEL_PRESETS[preset] is not None)
     model = MODEL_PRESETS[preset] or custom.strip() or None
     st.caption(f"Using `{resolve_model(model)}`. Precedence: picker, then CPR_LLM_MODEL, then {DEFAULT_MODEL}.")
+    env_effort = os.environ.get(EFFORT_ENV)
+    effort = st.selectbox("Reasoning effort", EFFORTS,
+                          index=EFFORTS.index(env_effort if env_effort in EFFORTS else DEFAULT_EFFORT),
+                          disabled=not use_ai,
+                          help="Sent only to models that reason. Precedence: picker, then CPR_LLM_EFFORT, then high.")
     with st.expander("Stress rules (the verifier)"):
         for rid, name in RULES.items():
             st.markdown(f"`{rid}` {name}")
@@ -92,12 +98,12 @@ with controls:
 
 
 @st.cache_data(show_spinner=False)
-def falsified(raw_json: str, as_of_value, model_id, verify_mode: bool, paths: int):
+def falsified(raw_json: str, as_of_value, model_id, verify_mode: bool, paths: int, effort_level: str):
     """Cached so a rerun with unchanged inputs does not call the model again."""
     from claim_stress_tester.llm import enrich
 
     return enrich(analyze(json.loads(raw_json), as_of=as_of_value), model=model_id,
-                  verify=verify_mode, n_paths=paths)
+                  verify=verify_mode, n_paths=paths, effort=effort_level)
 
 
 def chip(label: str, color: str) -> str:
@@ -116,12 +122,12 @@ with main:
 
     if use_ai:
         with st.spinner(f"Trying to falsify each claim with {resolve_model(model)}..."):
-            report = falsified(raw, as_of, model, verify, n_paths)
+            report = falsified(raw, as_of, model, verify, n_paths, effort)
 
     title = "Falsification paths" if use_ai else "Stress profile"
     st.markdown(f"<h3 class='accent'>{title}</h3>", unsafe_allow_html=True)
     if report.model_note:
-        st.warning(f"{report.model_note.capitalize()}. Check the model id and its provider key. "
+        st.warning(f"{report.model_note[0].upper()}{report.model_note[1:]}. Check the model id and its provider key. "
                    "The rule-based stress profile below is unchanged.")
     c = report.counts()
     st.caption(f"{headline(report)} · {len(report.results)} claim(s) · {len(report.findings)} findings "
