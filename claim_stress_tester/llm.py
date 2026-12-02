@@ -151,7 +151,7 @@ def build_prompt(result: ClaimResult, n_paths: int) -> str:
         f"Stated limitations: {c.limitations or 'none stated'}\n\n"
         "Evidence:\n" + "\n".join(evidence) + "\n\n"
         "Rule-based stress findings that fired:\n" + "\n".join(findings) + "\n\n"
-        f"Return the {n_paths} strongest falsification paths, strongest first, as JSON only:\n"
+        f"Return the {n_paths} strongest falsification paths, strongest first, in this JSON shape:\n"
         '{"paths": [{"attack": "...", "would_confirm": "...", "targets": ["e1", "S02"]}]}'
     )
 
