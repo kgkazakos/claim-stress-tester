@@ -91,7 +91,7 @@ def test_verify_mode_end_to_end(claim_file, monkeypatch):
         {"attack": "Admins with nothing to import", "would_confirm": "Setup logs", "targets": ["e1", "S03"]},
         {"attack": "Seasonality", "would_confirm": "Month-on-month drop-off", "targets": []},
     ]})
-    monkeypatch.setattr(llm, "_call_model", lambda prompt, model, effort=None: (reply, USAGE))
+    monkeypatch.setattr(llm, "_call_model", lambda prompt, model, effort=None, timeout=None: (reply, USAGE))
     r = invoke("run", claim_file, "--verify", "--model", "test/model", "--format", "json")
     paths = json.loads(r.stdout)["report"]["results"][0]["paths"]
     assert [p["check"] for p in paths] == ["unanchored", "extends"]  # S03 did not fire
@@ -104,7 +104,7 @@ REPLY = json.dumps({"paths": [
 
 
 def test_model_output_leads_the_text(claim_file, monkeypatch):
-    monkeypatch.setattr(llm, "_call_model", lambda prompt, model, effort=None: (REPLY, USAGE))
+    monkeypatch.setattr(llm, "_call_model", lambda prompt, model, effort=None, timeout=None: (REPLY, USAGE))
     r = invoke("run", claim_file, "--model", "test/model")
     assert r.exit_code == 0
     out = r.output
@@ -115,7 +115,7 @@ def test_model_output_leads_the_text(claim_file, monkeypatch):
 
 
 def test_verify_text_traces_each_target(claim_file, monkeypatch):
-    monkeypatch.setattr(llm, "_call_model", lambda prompt, model, effort=None: (REPLY, USAGE))
+    monkeypatch.setattr(llm, "_call_model", lambda prompt, model, effort=None, timeout=None: (REPLY, USAGE))
     out = invoke("run", claim_file, "--verify", "--model", "test/model").output
     assert "chain: e1 (supports, interview): Interviews" in out
     assert "chain: S01 Universal quantifier in the claim" in out
@@ -123,7 +123,7 @@ def test_verify_text_traces_each_target(claim_file, monkeypatch):
 
 
 def test_model_unavailable_note_is_visible(claim_file, monkeypatch):
-    def boom(prompt, model, effort=None):
+    def boom(prompt, model, effort=None, timeout=None):
         raise RuntimeError("no key")
 
     monkeypatch.setattr(llm, "_call_model", boom)
@@ -137,7 +137,7 @@ def test_model_unavailable_note_is_visible(claim_file, monkeypatch):
 def test_export_passes_model_flag(claim_file, monkeypatch):
     seen = {}
 
-    def fake(prompt, model, effort=None):
+    def fake(prompt, model, effort=None, timeout=None):
         seen["model"] = model
         return REPLY, USAGE
 

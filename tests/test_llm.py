@@ -24,7 +24,7 @@ REPLY = json.dumps({"paths": [
 def _record_model(monkeypatch):
     seen = {}
 
-    def fake(prompt, model, effort=None):
+    def fake(prompt, model, effort=None, timeout=None):
         seen["model"] = model
         return REPLY, USAGE
 
@@ -56,7 +56,7 @@ def _without_note(report):
 
 
 def test_model_failure_degrades_to_the_no_llm_report(monkeypatch):
-    def boom(prompt, model, effort=None):
+    def boom(prompt, model, effort=None, timeout=None):
         raise RuntimeError("backend down")
 
     monkeypatch.setattr(llm, "_call_model", boom)
@@ -68,14 +68,14 @@ def test_model_failure_degrades_to_the_no_llm_report(monkeypatch):
 
 
 def test_unparseable_reply_degrades(monkeypatch):
-    monkeypatch.setattr(llm, "_call_model", lambda p, m, e=None: ("I cannot help with that.", USAGE))
+    monkeypatch.setattr(llm, "_call_model", lambda p, m, e=None, t=None: ("I cannot help with that.", USAGE))
     enriched = llm.enrich(analyze(CLAIM), model="x")
     assert _without_note(enriched) == _without_note(analyze(CLAIM))
     assert enriched.model_note == "model reply unusable (x): no falsification paths in the reply"
 
 
 def test_enrichment_never_changes_computed_values(monkeypatch):
-    monkeypatch.setattr(llm, "_call_model", lambda p, m, e=None: (REPLY, USAGE))
+    monkeypatch.setattr(llm, "_call_model", lambda p, m, e=None, t=None: (REPLY, USAGE))
     report = analyze(CLAIM)
     before = report.to_dict()
     enriched = llm.enrich(report, model="any/model", verify=True)
@@ -86,14 +86,14 @@ def test_enrichment_never_changes_computed_values(monkeypatch):
 
 
 def test_verify_mode_lets_the_engine_grade(monkeypatch):
-    monkeypatch.setattr(llm, "_call_model", lambda p, m, e=None: (REPLY, USAGE))
+    monkeypatch.setattr(llm, "_call_model", lambda p, m, e=None, t=None: (REPLY, USAGE))
     paths = llm.enrich(analyze(CLAIM), model="x", verify=True, n_paths=3).results[0].paths
     assert [p.check for p in paths] == ["anchored", "extends", "unanchored"]
     assert paths[2].unknown_targets == ("e4",)
 
 
 def test_default_mode_is_checked_by_the_engine_too(monkeypatch):
-    monkeypatch.setattr(llm, "_call_model", lambda p, m, e=None: (REPLY, USAGE))
+    monkeypatch.setattr(llm, "_call_model", lambda p, m, e=None, t=None: (REPLY, USAGE))
     report = llm.enrich(analyze(CLAIM), model="x")
     paths = report.results[0].paths
     assert len(paths) == llm.DEFAULT_PATHS
@@ -103,7 +103,7 @@ def test_default_mode_is_checked_by_the_engine_too(monkeypatch):
 
 def test_reply_check_field_is_ignored(monkeypatch):
     sneaky = json.dumps({"paths": [{"attack": "a", "would_confirm": "w", "targets": ["e9"], "check": "anchored"}]})
-    monkeypatch.setattr(llm, "_call_model", lambda p, m, e=None: (sneaky, USAGE))
+    monkeypatch.setattr(llm, "_call_model", lambda p, m, e=None, t=None: (sneaky, USAGE))
     paths = llm.enrich(analyze(CLAIM), model="x", verify=True, n_paths=1).results[0].paths
     assert paths[0].check == "unanchored"
 

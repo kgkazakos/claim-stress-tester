@@ -63,6 +63,10 @@ ollama pull llama3.1           # cst run claim.json --model ollama/llama3.1   (l
 
 Reasoning effort is set the same way: the `--effort` flag (or the Streamlit picker), then the `CPR_LLM_EFFORT` environment variable, then `medium`. The levels are `low`, `medium`, `high`, `xhigh` and `max`; `litellm` translates the level into each provider's own setting. The effort is sent only to models that reason, so a local model such as `ollama/llama3.1` gets none. A provider that does not accept a level returns an error, and the tool shows it. The export records the effort sent and the tokens used, reasoning tokens included.
 
+Each model call has a hard time limit: `--timeout` (seconds), then `CPR_LLM_TIMEOUT`, then 300.
+It is a wall-clock limit, so a provider connection that stalls while still open is cut too.
+On timeout the rule-based result stands and the note says the call timed out.
+
 ## CLI
 
 ```bash
@@ -71,13 +75,14 @@ cst run examples/onboarding_claim.json --no-llm                   # stress profi
 cst run examples/onboarding_claim.json --verify --paths 5         # verification-chain mode
 cst run examples/pricing_claim.json --model openai/gpt-6.2-astra  # any litellm model id
 cst run examples/onboarding_claim.json --effort high            # more reasoning (default medium)
+cst run examples/onboarding_claim.json --timeout 120            # per-call time limit in seconds (default 300)
 cst run examples/claims_batch.json --as-of 2026-10-31             # reference date for undated claims
 cst probes examples/pricing_claim.json                            # probes only, as a fieldwork checklist
 cst export examples/onboarding_claim.json -o out.json             # versioned JSON (cpr.cst.export/1)
 cst paradigm                                                      # paradigm + rationale
 ```
 
-`run` and `export` call a model and accept `--model`, `--effort`, `--no-llm`, `--verify` and `--paths`. `probes` and `paradigm` never call a model.
+`run` and `export` call a model and accept `--model`, `--effort`, `--timeout`, `--no-llm`, `--verify` and `--paths`. `probes` and `paradigm` never call a model.
 
 ## Streamlit
 

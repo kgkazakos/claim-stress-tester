@@ -143,7 +143,7 @@ def test_partial_failure_is_reported(monkeypatch):
     two = {"claims": [CLAIM, dict(CLAIM, id="c2")]}
     replies = iter([(REPLY, {"input_tokens": 1, "output_tokens": 1, "reasoning_tokens": 0})])
 
-    def flaky(prompt, model, effort=None):
+    def flaky(prompt, model, effort=None, timeout=None):
         try:
             return next(replies)
         except StopIteration:
@@ -180,3 +180,88 @@ def test_no_llm_records_no_effort(tmp_path):
     r = CliRunner().invoke(main, ["run", str(p), "--no-llm", "--format", "json"])
     rep = json.loads(r.stdout)["report"]
     assert rep["effort"] is None and rep["usage"] is None
+
+
+# Hard wall-clock limit per model call -------------------------------------------------------
+def slow_litellm(monkeypatch, seconds=5.0, seen=None, fast_first=0):
+    """A stand-in litellm whose completion stalls (after `fast_first` quick replies)."""
+    import time
+
+    count = {"n": 0}
+
+    def completion(**kwargs):
+        if seen is not None:
+            seen.update(kwargs)
+        count["n"] += 1
+        if count["n"] > fast_first:
+            time.sleep(seconds)
+        return FakeResponse(REPLY, USAGE)
+
+    monkeypatch.setitem(sys.modules, "litellm", types.SimpleNamespace(
+        completion=completion, supports_reasoning=lambda model: True))
+
+
+def test_timeout_precedence_and_validation(monkeypatch):
+    assert llm.resolve_timeout(None) == llm.DEFAULT_TIMEOUT == 300
+    monkeypatch.setenv("CPR_LLM_TIMEOUT", "45")
+    assert llm.resolve_timeout(None) == 45 and llm.resolve_timeout(10) == 10
+    for bad in ("soon", "0", "-3"):
+        monkeypatch.setenv("CPR_LLM_TIMEOUT", bad)
+        with pytest.raises(ValueError, match="CPR_LLM_TIMEOUT"):
+            llm.resolve_timeout(None)
+    with pytest.raises(ValueError):
+        llm.resolve_timeout(0)
+
+
+def test_stalled_call_is_cut_at_the_wall_clock_and_the_rule_result_stands(monkeypatch):
+    import time
+
+    seen = {}
+    slow_litellm(monkeypatch, seconds=5.0, seen=seen)
+    t0 = time.monotonic()
+    report = llm.enrich(analyze(CLAIM), model="m", timeout=0.3)
+    assert time.monotonic() - t0 < 2
+    assert report.model_note.startswith("model call failed (m): CallTimeout: no reply within 0.3 s")
+    assert seen["timeout"] == 0.3  # litellm's own read timeout is set too
+    assert _without_model_fields(report) == _without_model_fields(analyze(CLAIM))
+
+
+def test_timeout_on_one_claim_is_a_partial_failure(monkeypatch):
+    slow_litellm(monkeypatch, seconds=5.0, fast_first=1)
+    report = llm.enrich(analyze({"claims": [CLAIM, dict(CLAIM, id="c2")]}), model="m", timeout=0.3)
+    assert report.results[0].paths and report.results[1].paths is None
+    assert report.model_note.startswith(
+        "1 of 2 claim(s) got no paths; first: model call failed (m): CallTimeout: no reply within 0.3 s")
+
+
+def test_time_limit_works_off_the_main_thread(monkeypatch):
+    # Streamlit runs the script in a worker thread, where signal-based limits cannot work.
+    import threading
+
+    slow_litellm(monkeypatch, seconds=5.0)
+    box = {}
+    t = threading.Thread(target=lambda: box.update(out=llm.enrich(analyze(CLAIM), model="m", timeout=0.3)))
+    t.start()
+    t.join(3)
+    assert not t.is_alive() and "CallTimeout" in box["out"].model_note
+
+
+def test_cli_timeout_flag(tmp_path, monkeypatch):
+    p = tmp_path / "claim.json"
+    p.write_text(json.dumps(CLAIM))
+    slow_litellm(monkeypatch, seconds=5.0)
+    r = CliRunner().invoke(main, ["run", str(p), "--model", "m", "--timeout", "0.3", "--format", "json"])
+    assert r.exit_code == 0
+    assert "CallTimeout: no reply within 0.3 s" in r.stdout
+    assert "Note: model call failed (m): CallTimeout" in r.stderr
+
+
+def test_cli_bad_timeout_env_is_a_clear_error(tmp_path, monkeypatch):
+    p = tmp_path / "claim.json"
+    p.write_text(json.dumps(CLAIM))
+    slow_litellm(monkeypatch, seconds=5.0)
+    monkeypatch.setenv("CPR_LLM_TIMEOUT", "soon")
+    r = CliRunner().invoke(main, ["run", str(p), "--model", "m"])
+    assert r.exit_code != 0 and "CPR_LLM_TIMEOUT" in r.output
+    r = CliRunner().invoke(main, ["run", str(p), "--model", "m", "--timeout", "0"])
+    assert r.exit_code != 0

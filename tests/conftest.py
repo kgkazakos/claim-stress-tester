@@ -10,3 +10,4 @@ def _no_capability_lookup(monkeypatch):
     """Tests never consult litellm's model list; tests of the lookup itself restore it."""
     monkeypatch.setattr(llm, "_reasoning_kwargs", lambda model, effort: {})
     monkeypatch.delenv(llm.EFFORT_ENV, raising=False)
+    monkeypatch.delenv(llm.TIMEOUT_ENV, raising=False)

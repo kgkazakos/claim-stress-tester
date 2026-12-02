@@ -122,7 +122,11 @@ with main:
 
     if use_ai:
         with st.spinner(f"Trying to falsify each claim with {resolve_model(model)}..."):
-            report = falsified(raw, as_of, model, verify, n_paths, effort)
+            try:
+                report = falsified(raw, as_of, model, verify, n_paths, effort)
+            except ValueError as exc:  # an invalid CPR_LLM_TIMEOUT
+                st.error(str(exc))
+                st.stop()
 
     title = "Falsification paths" if use_ai else "Stress profile"
     st.markdown(f"<h3 class='accent'>{title}</h3>", unsafe_allow_html=True)
